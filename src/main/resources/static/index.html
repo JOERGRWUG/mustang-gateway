@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mustang Gateway – ZUGFeRD / XRechnung</title>
+<style>
+  :root { --bg:#f5f6f8; --card:#fff; --ink:#1d2433; --mute:#667085; --line:#e3e6ec; --acc:#1f5fbf; --ok:#17803d; --bad:#b42318; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif; background:var(--bg); color:var(--ink); }
+  header { padding:20px 28px; background:var(--card); border-bottom:1px solid var(--line); display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; }
+  h1 { font-size:20px; margin:0; }
+  main { max-width:900px; margin:24px auto; padding:0 16px; display:grid; gap:20px; }
+  section { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:20px; }
+  h2 { font-size:16px; margin:0 0 4px; }
+  p.sub { margin:0 0 14px; color:var(--mute); font-size:13px; }
+  label { display:block; font-size:13px; color:var(--mute); margin:10px 0 4px; }
+  input[type=file], select, input[type=text], input[type=password] { width:100%; padding:8px; border:1px solid var(--line); border-radius:6px; font:inherit; background:#fff; }
+  .row { display:grid; grid-template-columns:1fr 1fr 1fr; gap:12px; }
+  @media (max-width:640px){ .row{grid-template-columns:1fr;} }
+  button { margin-top:14px; padding:9px 18px; border:0; border-radius:6px; background:var(--acc); color:#fff; font:inherit; cursor:pointer; }
+  button:disabled { opacity:.5; cursor:wait; }
+  .result { margin-top:14px; padding:12px; border-radius:6px; font-size:14px; display:none; }
+  .result.ok { display:block; background:#e8f6ee; color:var(--ok); }
+  .result.bad { display:block; background:#fdecea; color:var(--bad); }
+  pre { margin:10px 0 0; max-height:320px; overflow:auto; background:#0f172a; color:#e2e8f0; padding:12px; border-radius:6px; font-size:12px; white-space:pre-wrap; }
+  a { color:var(--acc); }
+  .key { width:240px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Mustang Gateway</h1>
+  <div><input id="apikey" class="key" type="password" placeholder="API-Key (falls gesetzt)"> &nbsp; <a href="/swagger-ui.html" target="_blank">API-Doku</a></div>
+</header>
+<main>
+
+<section>
+  <h2>1. Rechnung validieren</h2>
+  <p class="sub">ZUGFeRD-/Factur-X-PDF oder XRechnung-/CII-XML prüfen.</p>
+  <form data-url="/api/validate" data-mode="validate">
+    <label>Datei (PDF oder XML)</label>
+    <input type="file" name="file" accept=".pdf,.xml" required>
+    <button>Validieren</button>
+    <div class="result"></div>
+  </form>
+</section>
+
+<section>
+  <h2>2. PDF + XML zu ZUGFeRD-PDF kombinieren</h2>
+  <p class="sub">Das Quell-PDF muss PDF/A-1 sein (siehe Mustang-Doku). Das XML muss die Rechnungsdaten enthalten.</p>
+  <form data-url="/api/convert" data-mode="download">
+    <div class="row">
+      <div><label>PDF/A-1</label><input type="file" name="pdf" accept=".pdf" required></div>
+      <div><label>Rechnungs-XML</label><input type="file" name="xml" accept=".xml" required></div>
+    </div>
+    <div class="row">
+      <div><label>Format</label><select name="format"><option value="zf">ZUGFeRD</option><option value="fx">Factur-X</option></select></div>
+      <div><label>Version</label><select name="version"><option value="2">2</option><option value="1">1</option></select></div>
+      <div><label>Profil (optional)</label><input type="text" name="profile" placeholder="z. B. EN16931"></div>
+    </div>
+    <button>Kombinieren</button>
+    <div class="result"></div>
+  </form>
+</section>
+
+<section>
+  <h2>3. XML aus ZUGFeRD-PDF extrahieren</h2>
+  <form data-url="/api/extract" data-mode="download">
+    <label>ZUGFeRD-PDF</label><input type="file" name="pdf" accept=".pdf" required>
+    <button>Extrahieren</button><div class="result"></div>
+  </form>
+</section>
+
+<section>
+  <h2>4. Weitere Werkzeuge</h2>
+  <p class="sub">XML → UBL, XML → HTML-Vorschau, PDF/A-1 → PDF/A-3.</p>
+  <form data-url="/api/ubl" data-mode="download"><label>CII-XML → UBL</label><input type="file" name="xml" accept=".xml" required><button>Nach UBL</button><div class="result"></div></form>
+  <form data-url="/api/visualize" data-mode="download"><label>XML → HTML (experimentell)</label><input type="file" name="xml" accept=".xml" required><button>Visualisieren</button><div class="result"></div></form>
+  <form data-url="/api/a3only" data-mode="download"><label>PDF/A-1 → PDF/A-3 (ohne ZUGFeRD-Daten)</label><input type="file" name="pdf" accept=".pdf" required><button>Konvertieren</button><div class="result"></div></form>
+</section>
+
+</main>
+<script>
+const keyField = document.getElementById('apikey');
+function esc(s){ return String(s).replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])); }
+
+document.querySelectorAll('form').forEach(form => {
+  form.addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const btn = form.querySelector('button'), out = form.querySelector('.result');
+    btn.disabled = true; out.className = 'result'; out.innerHTML = '';
+    try {
+      const headers = keyField.value ? { 'X-API-Key': keyField.value } : {};
+      const fd = new FormData(form);
+      for (const [k, v] of [...fd.entries()]) if (v === '') fd.delete(k);
+      const res = await fetch(form.dataset.url, { method: 'POST', body: fd, headers });
+      if (form.dataset.mode === 'validate' && res.ok) {
+        const j = await res.json();
+        out.className = 'result ' + (j.valid ? 'ok' : 'bad');
+        out.innerHTML = (j.valid ? 'Gültig' : 'Ungültig') + ' (Exit-Code ' + j.exitCode + ')<pre>' + esc(j.report || j.stderr) + '</pre>';
+      } else if (res.ok) {
+        const blob = await res.blob();
+        const cd = res.headers.get('Content-Disposition') || '';
+        const m = /filename="?([^";]+)"?/.exec(cd);
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob); a.download = m ? m[1] : 'result';
+        document.body.appendChild(a); a.click(); a.remove();
+        out.className = 'result ok'; out.textContent = 'Fertig – Download gestartet.';
+      } else {
+        let msg; try { msg = JSON.stringify(await res.json(), null, 2); } catch { msg = res.status + ' ' + res.statusText; }
+        out.className = 'result bad'; out.innerHTML = 'Fehler (HTTP ' + res.status + ')<pre>' + esc(msg) + '</pre>';
+      }
+    } catch (e) {
+      out.className = 'result bad'; out.textContent = 'Netzwerkfehler: ' + e.message;
+    } finally { btn.disabled = false; }
+  });
+});
+</script>
+</body>
+</html>

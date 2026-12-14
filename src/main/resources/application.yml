@@ -1,0 +1,20 @@
+server:
+  port: 8080
+spring:
+  servlet:
+    multipart:
+      max-file-size: 25MB
+      max-request-size: 50MB
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+mustang:
+  jar-path: ${MUSTANG_JAR:/opt/mustang/Mustang-CLI.jar}
+  java-cmd: ${MUSTANG_JAVA:java}
+  xmx: ${MUSTANG_XMX:1G}
+  timeout-seconds: ${MUSTANG_TIMEOUT:120}
+  max-concurrent: ${MUSTANG_MAX_CONCURRENT:4}
+  # Leer = keine Authentifizierung. Sonst Header "X-API-Key" erforderlich.
+  api-key: ${MUSTANG_API_KEY:}

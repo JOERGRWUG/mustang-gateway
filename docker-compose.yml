@@ -1,0 +1,10 @@
+services:
+  mustang-gateway:
+    build: .
+    ports:
+      - "8080:8080"
+    environment:
+      MUSTANG_API_KEY: "${MUSTANG_API_KEY:-}"   # leer = ohne Authentifizierung
+      MUSTANG_XMX: "1G"
+      MUSTANG_MAX_CONCURRENT: "4"
+    restart: unless-stopped
