@@ -16,6 +16,12 @@
   p.sub { margin:0 0 14px; color:var(--mute); font-size:13px; }
   label { display:block; font-size:13px; color:var(--mute); margin:10px 0 4px; }
   input[type=file], select, input[type=text], input[type=password] { width:100%; padding:8px; border:1px solid var(--line); border-radius:6px; font:inherit; background:#fff; }
+  .drop-zone { position:relative; display:flex; min-height:94px; align-items:center; justify-content:center; padding:16px; border:2px dashed #b8c5d8; border-radius:9px; background:#f8faff; color:var(--mute); text-align:center; transition:border-color .15s,background .15s; }
+  .drop-zone:hover, .drop-zone:focus-within, .drop-zone.drag-over { border-color:var(--acc); background:#eef4ff; color:var(--ink); }
+  .drop-zone input[type=file] { position:absolute; inset:0; width:100%; height:100%; padding:0; opacity:0; cursor:pointer; }
+  .drop-zone-copy { pointer-events:none; line-height:1.45; }
+  .drop-zone-copy strong { display:block; color:var(--acc); font-weight:600; }
+  .drop-zone-copy small { display:block; margin-top:4px; color:var(--mute); }
   .row { display:grid; grid-template-columns:1fr 1fr 1fr; gap:12px; }
   @media (max-width:640px){ .row{grid-template-columns:1fr;} }
   button { margin-top:14px; padding:9px 18px; border:0; border-radius:6px; background:var(--acc); color:#fff; font:inherit; cursor:pointer; }
@@ -40,7 +46,7 @@
   <p class="sub">ZUGFeRD-/Factur-X-PDF oder XRechnung-/CII-XML prüfen.</p>
   <form data-url="/api/validate" data-mode="validate">
     <label>Datei (PDF oder XML)</label>
-    <input type="file" name="file" accept=".pdf,.xml" required>
+    <div class="drop-zone"><input type="file" name="file" accept=".pdf,.xml" required><div class="drop-zone-copy"><strong>PDF oder XML hier ablegen</strong>oder klicken, um eine Datei auszuwählen<small>Unterstützt: .pdf, .xml</small></div></div>
     <button>Validieren</button>
     <div class="result"></div>
   </form>
@@ -51,7 +57,7 @@
   <p class="sub">Das Quell-PDF muss PDF/A-1 sein (siehe Mustang-Doku). Das XML muss die Rechnungsdaten enthalten.</p>
   <form data-url="/api/convert" data-mode="download">
     <div class="row">
-      <div><label>PDF/A-1</label><input type="file" name="pdf" accept=".pdf" required></div>
+      <div><label>PDF/A-1</label><div class="drop-zone"><input type="file" name="pdf" accept=".pdf" required><div class="drop-zone-copy"><strong>PDF hier ablegen</strong>oder klicken, um eine Datei auszuwählen<small>Nur PDF-Dateien</small></div></div></div>
       <div><label>Rechnungs-XML</label><input type="file" name="xml" accept=".xml" required></div>
     </div>
     <div class="row">
@@ -67,7 +73,7 @@
 <section>
   <h2>3. XML aus ZUGFeRD-PDF extrahieren</h2>
   <form data-url="/api/extract" data-mode="download">
-    <label>ZUGFeRD-PDF</label><input type="file" name="pdf" accept=".pdf" required>
+    <label>ZUGFeRD-PDF</label><div class="drop-zone"><input type="file" name="pdf" accept=".pdf" required><div class="drop-zone-copy"><strong>PDF hier ablegen</strong>oder klicken, um eine Datei auszuwählen<small>Nur PDF-Dateien</small></div></div>
     <button>Extrahieren</button><div class="result"></div>
   </form>
 </section>
@@ -77,13 +83,45 @@
   <p class="sub">XML → UBL, XML → HTML-Vorschau, PDF/A-1 → PDF/A-3.</p>
   <form data-url="/api/ubl" data-mode="download"><label>CII-XML → UBL</label><input type="file" name="xml" accept=".xml" required><button>Nach UBL</button><div class="result"></div></form>
   <form data-url="/api/visualize" data-mode="download"><label>XML → HTML (experimentell)</label><input type="file" name="xml" accept=".xml" required><button>Visualisieren</button><div class="result"></div></form>
-  <form data-url="/api/a3only" data-mode="download"><label>PDF/A-1 → PDF/A-3 (ohne ZUGFeRD-Daten)</label><input type="file" name="pdf" accept=".pdf" required><button>Konvertieren</button><div class="result"></div></form>
+  <form data-url="/api/a3only" data-mode="download"><label>PDF/A-1 → PDF/A-3 (ohne ZUGFeRD-Daten)</label><div class="drop-zone"><input type="file" name="pdf" accept=".pdf" required><div class="drop-zone-copy"><strong>PDF hier ablegen</strong>oder klicken, um eine Datei auszuwählen<small>Nur PDF-Dateien</small></div></div><button>Konvertieren</button><div class="result"></div></form>
 </section>
 
 </main>
 <script>
 const keyField = document.getElementById('apikey');
 function esc(s){ return String(s).replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])); }
+
+document.querySelectorAll('.drop-zone').forEach(zone => {
+  const input = zone.querySelector('input[type="file"]');
+  const copy = zone.querySelector('.drop-zone-copy');
+  const initial = copy.innerHTML;
+  const showFile = file => {
+    copy.innerHTML = file
+      ? '<strong>' + esc(file.name) + '</strong><small>' + (file.size / 1024 / 1024).toFixed(2) + ' MB · Datei ausgewählt</small>'
+      : initial;
+  };
+  input.addEventListener('change', () => showFile(input.files[0]));
+  zone.addEventListener('dragover', ev => { ev.preventDefault(); zone.classList.add('drag-over'); });
+  zone.addEventListener('dragleave', ev => {
+    if (!zone.contains(ev.relatedTarget)) zone.classList.remove('drag-over');
+  });
+  zone.addEventListener('drop', ev => {
+    ev.preventDefault();
+    zone.classList.remove('drag-over');
+    const file = ev.dataTransfer.files[0];
+    if (!file) return;
+    const accepted = (input.accept || '').split(',').map(x => x.trim().toLowerCase());
+    const ext = '.' + file.name.split('.').pop().toLowerCase();
+    if (accepted.length && !accepted.includes(ext)) {
+      copy.innerHTML = '<strong>Ungültiger Dateityp</strong><small>Erlaubt: ' + esc(accepted.join(', ')) + '</small>';
+      return;
+    }
+    const transfer = new DataTransfer();
+    transfer.items.add(file);
+    input.files = transfer.files;
+    showFile(file);
+  });
+});
 
 document.querySelectorAll('form').forEach(form => {
   form.addEventListener('submit', async ev => {
