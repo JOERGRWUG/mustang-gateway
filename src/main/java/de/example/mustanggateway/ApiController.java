@@ -117,7 +117,7 @@ public class ApiController {
         args.add("--source");
         args.add(name);
         return mustang.run("validate", List.of(in(name, file)), args, null, r -> {
-            boolean valid = r.exitCode() == 0 && r.stdout().contains("status=\"valid\"");
+            boolean valid = isValidReport(r.exitCode(), r.stdout());
             return ResponseEntity.ok(Map.of(
                     "valid", valid,
                     "exitCode", r.exitCode(),
@@ -127,6 +127,18 @@ public class ApiController {
     }
 
     // ---------------------------------------------------------------- Hilfsmethoden
+
+    private static final java.util.regex.Pattern STATUS_INVALID =
+            java.util.regex.Pattern.compile("status\\s*=\\s*[\"']invalid[\"']");
+    private static final java.util.regex.Pattern SUMMARY_VALID =
+            java.util.regex.Pattern.compile("<summary\\s+status\\s*=\\s*[\"']valid[\"']");
+
+    /** Gueltig nur bei Exit-Code 0, mindestens einer gueltigen Zusammenfassung und KEINEM ungueltigen Status. */
+    static boolean isValidReport(int exitCode, String report) {
+        return exitCode == 0
+                && SUMMARY_VALID.matcher(report).find()
+                && !STATUS_INVALID.matcher(report).find();
+    }
 
     private ResponseEntity<?> file(String action, List<MustangService.Input> inputs, List<String> args,
                                    String outName, MediaType type, String downloadName) throws Exception {
@@ -193,6 +205,11 @@ public class ApiController {
     @ExceptionHandler(BadRequest.class)
     public ResponseEntity<Map<String, String>> badRequest(BadRequest e) {
         return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+    }
+
+    @ExceptionHandler(MustangService.CliTimeoutException.class)
+    public ResponseEntity<Map<String, String>> timeout(MustangService.CliTimeoutException e) {
+        return ResponseEntity.status(HttpStatus.GATEWAY_TIMEOUT).body(Map.of("error", e.getMessage()));
     }
 
     @ExceptionHandler(IllegalStateException.class)
