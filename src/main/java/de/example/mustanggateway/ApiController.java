@@ -105,10 +105,13 @@ public class ApiController {
 
     // ---------------------------------------------------------------- Validieren
 
-    @Operation(summary = "ZUGFeRD-PDF, Factur-X oder XRechnung-XML validieren (--action validate)")
+    @Operation(summary = "ZUGFeRD-PDF, Factur-X oder XRechnung-XML validieren (--action validate)",
+            description = "errorsOnly=true liefert nur Fehler (und Warnungen) als Liste statt des kompletten Reports.")
     @PostMapping(value = "/validate", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<?> validate(@RequestParam("file") MultipartFile file,
-                                      @RequestParam(defaultValue = "true") boolean noNotices) throws Exception {
+                                      @RequestParam(defaultValue = "true") boolean noNotices,
+                                      @RequestParam(defaultValue = "false") boolean errorsOnly,
+                                      @RequestParam(defaultValue = "true") boolean warnings) throws Exception {
         boolean isPdf = looksLikePdf(file);
         if (!isPdf && !looksLikeXml(file)) throw new BadRequest("Datei ist weder PDF noch XML");
         String name = isPdf ? "in.pdf" : "in.xml";
@@ -118,11 +121,23 @@ public class ApiController {
         args.add(name);
         return mustang.run("validate", List.of(in(name, file)), args, null, r -> {
             boolean valid = isValidReport(r.exitCode(), r.stdout());
-            return ResponseEntity.ok(Map.of(
-                    "valid", valid,
-                    "exitCode", r.exitCode(),
-                    "report", r.stdout(),
-                    "stderr", r.stderr()));
+            Map<String, Object> body = new java.util.LinkedHashMap<>();
+            body.put("valid", valid);
+            body.put("exitCode", r.exitCode());
+            if (errorsOnly) {
+                List<Map<String, String>> findings = ReportParser.findings(r.stdout(), warnings);
+                if (findings != null) {
+                    body.put("errorCount", findings.stream().filter(m -> "error".equals(m.get("severity"))).count());
+                    body.put("warningCount", findings.stream().filter(m -> "warning".equals(m.get("severity"))).count());
+                    body.put("errors", findings);
+                    return ResponseEntity.ok(body);
+                }
+                // Report nicht lesbar: lieber alles liefern als nichts
+                body.put("note", "Report nicht als XML lesbar, Rohausgabe wird geliefert");
+            }
+            body.put("report", r.stdout());
+            body.put("stderr", r.stderr());
+            return ResponseEntity.ok(body);
         });
     }
 

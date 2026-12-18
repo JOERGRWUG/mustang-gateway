@@ -47,6 +47,7 @@
   <form data-url="/api/validate" data-mode="validate">
     <label>Datei (PDF oder XML)</label>
     <div class="drop-zone"><input type="file" name="file" accept=".pdf,.xml" required><div class="drop-zone-copy"><strong>PDF oder XML hier ablegen</strong>oder klicken, um eine Datei auszuwählen<small>Unterstützt: .pdf, .xml</small></div></div>
+    <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" name="errorsOnly" checked style="width:auto"> Nur Fehler und Warnungen anzeigen</label>
     <button>Validieren</button>
     <div class="result"></div>
   </form>
@@ -136,7 +137,16 @@ document.querySelectorAll('form').forEach(form => {
       if (form.dataset.mode === 'validate' && res.ok) {
         const j = await res.json();
         out.className = 'result ' + (j.valid ? 'ok' : 'bad');
-        out.innerHTML = (j.valid ? 'Gültig' : 'Ungültig') + ' (Exit-Code ' + j.exitCode + ')<pre>' + esc(j.report || j.stderr) + '</pre>';
+        const head = (j.valid ? 'Gültig' : 'Ungültig') + ' (Exit-Code ' + j.exitCode + ')';
+        if (Array.isArray(j.errors)) {
+          out.innerHTML = head + (j.errors.length
+            ? '<ul>' + j.errors.map(e => '<li><b>' + esc(e.severity === 'warning' ? 'Warnung' : 'Fehler') + '</b>'
+                + (e.criterion ? ' [' + esc(e.criterion) + ']' : '') + ': ' + esc(e.message)
+                + (e.location ? '<br><small>' + esc(e.location) + '</small>' : '') + '</li>').join('') + '</ul>'
+            : '<br>Keine Fehler gefunden.');
+        } else {
+          out.innerHTML = head + '<pre>' + esc(j.report || j.stderr) + '</pre>';
+        }
       } else if (res.ok) {
         const blob = await res.blob();
         const cd = res.headers.get('Content-Disposition') || '';

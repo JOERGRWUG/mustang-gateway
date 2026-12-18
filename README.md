@@ -24,7 +24,7 @@ Ohne Docker: `mvn package`, JAR von mustangproject.org laden, dann
 
 | Endpoint | Felder | Antwort |
 |---|---|---|
-| POST /api/validate | `file` (PDF/XML), `noNotices` | JSON `{valid, exitCode, report, stderr}` |
+| POST /api/validate | `file` (PDF/XML), `noNotices`, `errorsOnly`, `warnings` | JSON `{valid, exitCode, report, stderr}`; mit `errorsOnly=true`: `{valid, exitCode, errorCount, warningCount, errors[]}` |
 | POST /api/convert | `pdf`, `xml`, `format` (zf/fx), `version` (1/2), `profile` | ZUGFeRD-PDF |
 | POST /api/extract | `pdf` | XML |
 | POST /api/ubl | `xml` | UBL-XML |
@@ -33,6 +33,7 @@ Ohne Docker: `mvn package`, JAR von mustangproject.org laden, dann
 | POST /api/pdf | `xml` | PDF/A |
 
     curl -F file=@rechnung.pdf http://localhost:8080/api/validate
+    curl -F file=@rechnung.pdf -F errorsOnly=true http://localhost:8080/api/validate
     curl -F pdf=@rechnung.pdf -F xml=@factur-x.xml -F profile=EN16931 -o out.pdf http://localhost:8080/api/convert
 
 ## Hinweise
