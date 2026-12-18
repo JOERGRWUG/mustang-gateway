@@ -105,10 +105,13 @@ public class ApiController {
 
     // ---------------------------------------------------------------- Validieren
 
-    @Operation(summary = "ZUGFeRD-PDF, Factur-X oder XRechnung-XML validieren (--action validate)")
+    @Operation(summary = "ZUGFeRD-PDF, Factur-X oder XRechnung-XML validieren (--action validate)",
+            description = "errorsOnly=true liefert nur Fehler (und Warnungen) als Liste statt des kompletten Reports.")
     @PostMapping(value = "/validate", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<?> validate(@RequestParam("file") MultipartFile file,
-                                      @RequestParam(defaultValue = "true") boolean noNotices) throws Exception {
+                                      @RequestParam(defaultValue = "true") boolean noNotices,
+                                      @RequestParam(defaultValue = "false") boolean errorsOnly,
+                                      @RequestParam(defaultValue = "true") boolean warnings) throws Exception {
         boolean isPdf = looksLikePdf(file);
         if (!isPdf && !looksLikeXml(file)) throw new BadRequest("Datei ist weder PDF noch XML");
         String name = isPdf ? "in.pdf" : "in.xml";
@@ -117,16 +120,40 @@ public class ApiController {
         args.add("--source");
         args.add(name);
         return mustang.run("validate", List.of(in(name, file)), args, null, r -> {
-            boolean valid = r.exitCode() == 0 && r.stdout().contains("status=\"valid\"");
-            return ResponseEntity.ok(Map.of(
-                    "valid", valid,
-                    "exitCode", r.exitCode(),
-                    "report", r.stdout(),
-                    "stderr", r.stderr()));
+            boolean valid = isValidReport(r.exitCode(), r.stdout());
+            Map<String, Object> body = new java.util.LinkedHashMap<>();
+            body.put("valid", valid);
+            body.put("exitCode", r.exitCode());
+            if (errorsOnly) {
+                List<Map<String, String>> findings = ReportParser.findings(r.stdout(), warnings);
+                if (findings != null) {
+                    body.put("errorCount", findings.stream().filter(m -> "error".equals(m.get("severity"))).count());
+                    body.put("warningCount", findings.stream().filter(m -> "warning".equals(m.get("severity"))).count());
+                    body.put("errors", findings);
+                    return ResponseEntity.ok(body);
+                }
+                // Report nicht lesbar: lieber alles liefern als nichts
+                body.put("note", "Report nicht als XML lesbar, Rohausgabe wird geliefert");
+            }
+            body.put("report", r.stdout());
+            body.put("stderr", r.stderr());
+            return ResponseEntity.ok(body);
         });
     }
 
     // ---------------------------------------------------------------- Hilfsmethoden
+
+    private static final java.util.regex.Pattern STATUS_INVALID =
+            java.util.regex.Pattern.compile("status\\s*=\\s*[\"']invalid[\"']");
+    private static final java.util.regex.Pattern SUMMARY_VALID =
+            java.util.regex.Pattern.compile("<summary\\s+status\\s*=\\s*[\"']valid[\"']");
+
+    /** Gueltig nur bei Exit-Code 0, mindestens einer gueltigen Zusammenfassung und KEINEM ungueltigen Status. */
+    static boolean isValidReport(int exitCode, String report) {
+        return exitCode == 0
+                && SUMMARY_VALID.matcher(report).find()
+                && !STATUS_INVALID.matcher(report).find();
+    }
 
     private ResponseEntity<?> file(String action, List<MustangService.Input> inputs, List<String> args,
                                    String outName, MediaType type, String downloadName) throws Exception {
@@ -193,6 +220,11 @@ public class ApiController {
     @ExceptionHandler(BadRequest.class)
     public ResponseEntity<Map<String, String>> badRequest(BadRequest e) {
         return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+    }
+
+    @ExceptionHandler(MustangService.CliTimeoutException.class)
+    public ResponseEntity<Map<String, String>> timeout(MustangService.CliTimeoutException e) {
+        return ResponseEntity.status(HttpStatus.GATEWAY_TIMEOUT).body(Map.of("error", e.getMessage()));
     }
 
     @ExceptionHandler(IllegalStateException.class)

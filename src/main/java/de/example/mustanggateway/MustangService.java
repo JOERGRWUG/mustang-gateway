@@ -29,6 +29,13 @@ public class MustangService {
         this.slots = new Semaphore(Math.max(1, props.maxConcurrent()));
     }
 
+    /** Mustang-CLI hat das Zeitlimit ueberschritten. */
+    public static class CliTimeoutException extends RuntimeException {
+        public CliTimeoutException(String m) {
+            super(m);
+        }
+    }
+
     /** Eingabedatei fuer einen Aufruf: Name im Arbeitsverzeichnis + Inhalt. */
     public record Input(String name, byte[] data) {
     }
@@ -69,8 +76,8 @@ public class MustangService {
                     .redirectInput(ProcessBuilder.Redirect.from(new java.io.File("/dev/null")))
                     .start();
             if (!p.waitFor(props.timeoutSeconds(), TimeUnit.SECONDS)) {
-                p.destroyForcibly();
-                throw new IllegalStateException("Mustang-CLI Timeout nach " + props.timeoutSeconds() + "s");
+                p.destroyForcibly().waitFor(5, TimeUnit.SECONDS);
+                throw new CliTimeoutException("Mustang-CLI Timeout nach " + props.timeoutSeconds() + "s");
             }
             String stdout = Files.readString(outFile, StandardCharsets.UTF_8);
             String stderr = Files.readString(errFile, StandardCharsets.UTF_8);

@@ -6,8 +6,12 @@ Spring Boot 3 / Java 17, das CLI-JAR wird pro Aufruf als Prozess gestartet.
 
 ## Start
 
-    docker compose up --build          # lädt Mustang-CLI-2.27.0.jar beim Build
-    # optional: MUSTANG_API_KEY=geheim docker compose up --build
+    # lokal (Port 8080, API-Key optional):
+    docker compose -f docker-compose.local.yml up --build
+    # Produktion hinter Traefik (MUSTANG_API_KEY und DOMAIN erforderlich):
+    MUSTANG_API_KEY=geheim DOMAIN=rechnung.example.de docker compose up -d --build
+
+Das Mustang-CLI 2.27.0 wird beim Build geladen.
 
 - Web-UI:   http://localhost:8080/
 - API-Doku: http://localhost:8080/swagger-ui.html
@@ -20,7 +24,7 @@ Ohne Docker: `mvn package`, JAR von mustangproject.org laden, dann
 
 | Endpoint | Felder | Antwort |
 |---|---|---|
-| POST /api/validate | `file` (PDF/XML), `noNotices` | JSON `{valid, exitCode, report}` |
+| POST /api/validate | `file` (PDF/XML), `noNotices`, `errorsOnly`, `warnings` | JSON `{valid, exitCode, report, stderr}`; mit `errorsOnly=true`: `{valid, exitCode, errorCount, warningCount, errors[]}` |
 | POST /api/convert | `pdf`, `xml`, `format` (zf/fx), `version` (1/2), `profile` | ZUGFeRD-PDF |
 | POST /api/extract | `pdf` | XML |
 | POST /api/ubl | `xml` | UBL-XML |
@@ -29,6 +33,7 @@ Ohne Docker: `mvn package`, JAR von mustangproject.org laden, dann
 | POST /api/pdf | `xml` | PDF/A |
 
     curl -F file=@rechnung.pdf http://localhost:8080/api/validate
+    curl -F file=@rechnung.pdf -F errorsOnly=true http://localhost:8080/api/validate
     curl -F pdf=@rechnung.pdf -F xml=@factur-x.xml -F profile=EN16931 -o out.pdf http://localhost:8080/api/convert
 
 ## Hinweise
@@ -36,4 +41,6 @@ Ohne Docker: `mvn package`, JAR von mustangproject.org laden, dann
 - Quell-PDF für `combine` muss PDF/A-1 sein.
 - Konfiguration über Umgebungsvariablen: `MUSTANG_JAR`, `MUSTANG_XMX`, `MUSTANG_TIMEOUT`, `MUSTANG_MAX_CONCURRENT`, `MUSTANG_API_KEY`.
 - Dateien werden nur in einem Temp-Verzeichnis pro Aufruf gehalten und danach gelöscht.
+- `valid` ist nur `true` bei Exit-Code 0, einer gültigen Zusammenfassung und ohne ungültigen Status im Report. Timeouts liefern HTTP 504.
+- Swagger-UI und API-Doku sind nicht durch den API-Key geschützt (nur `/api/**`).
 - Hinter einem Reverse-Proxy mit TLS betreiben; Rechnungen enthalten personenbezogene Daten.
